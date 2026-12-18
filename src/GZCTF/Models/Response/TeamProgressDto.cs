@@ -17,7 +17,7 @@ public class TeamProgressSummaryDto
     public int CompletedTracks { get; set; }
     public int TotalTracks { get; set; }
     public int ZeroDayApprovedCount { get; set; }
-    public int ZeroDayScore { get; set; }
+    public decimal ZeroDayScore { get; set; }
     public DateTimeOffset? LastSubmissionAt { get; set; }
 }
 
@@ -82,7 +82,7 @@ public class ZeroDayBonusBriefDto
 {
     public Guid Id { get; set; }
     public ZeroDaySeverity? Severity { get; set; }
-    public int Delta { get; set; }
+    public decimal Delta { get; set; }
     public string Reason { get; set; } = string.Empty;
     public string? RelatedInfo { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

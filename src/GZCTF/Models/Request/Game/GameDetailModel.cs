@@ -68,4 +68,17 @@ public class GameDetailModel
     /// 题目冷却分钟数。0 = 不限流
     /// </summary>
     public int CooldownMinutes { get; set; } = 5;
+
+    /// <summary>
+    /// 比赛总分计算模式
+    /// </summary>
+    public TotalScoreMode TotalScoreMode { get; set; } = TotalScoreMode.Disabled;
+
+    /// <summary>
+    /// 主分值展示标签（Disabled 时为主排序列名称，如“现场测评”；其余模式为“总分”）
+    /// </summary>
+    public string? PrimaryScoreLabel { get; set; }
+
+    /// <summary>总分展示小数位数（非敏感元信息，默认 2）</summary>
+    public int TotalScoreRoundingDigits { get; set; } = 2;
 }

@@ -1,4 +1,5 @@
 using GZCTF.Repositories.Interface;
+using GZCTF.Services.Scoring;
 using MemoryPack;
 
 namespace GZCTF.Services.Cache.Handlers;
@@ -26,6 +27,19 @@ public class ScoreboardCacheHandler : ICacheRequestHandler
         try
         {
             var scoreboard = await gameRepository.GenScoreboard(game, token);
+
+            // Best-effort sync of LiveLatest normalization snapshot outside GenScoreboard's transaction
+            try
+            {
+                var snapshotService = scope.ServiceProvider.GetRequiredService<ScoreboardSnapshotService>();
+                await snapshotService.SyncLiveLatestAsync(id, scoreboard, token);
+            }
+            catch (Exception snapEx)
+            {
+                var snapLogger = scope.ServiceProvider.GetRequiredService<ILogger<ScoreboardCacheHandler>>();
+                snapLogger.LogWarning(snapEx, "Failed to sync LiveLatest score snapshot for Game {GameId}", id);
+            }
+
             return MemoryPackSerializer.Serialize(scoreboard);
         }
         catch (Exception e)

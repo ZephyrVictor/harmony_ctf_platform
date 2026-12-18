@@ -12,6 +12,7 @@ using GZCTF.Models.Request.Game;
 using GZCTF.Repositories.Interface;
 using GZCTF.Services.Cache;
 using GZCTF.Utils;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NPOI.SS.UserModel;
 using Xunit;
@@ -913,14 +914,17 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
                 ParticipationId = participation.Id,
                 SubmissionType = "Wrong"
             });
+            var zdCompId = await EnableLegacySumMode(game.Id);
             context.ScoreAdjustments.Add(new ScoreAdjustment
             {
                 GameId = game.Id,
                 TeamId = teams[0].team.Id,
+                ComponentId = zdCompId,
                 OperatorId = teams[0].user.Id,
-                Delta = 0,
+                Delta = 0m,
                 Reason = "legacy zero adjustment",
                 Category = ScoreAdjustmentCategory.Manual,
+                Revision = 1,
                 CreatedAt = baseTime.AddSeconds(3)
             });
             await context.SaveChangesAsync();
@@ -953,6 +957,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
     public async Task ScoreAdjustment_ShouldCalculate_ZeroDayBonusFromSeverity()
     {
         var game = await CreateGameWithBloodBonus("0day Severity Bonus Test", packBloods(1.0f, 1.0f, 1.0f));
+        await EnableLegacySumMode(game.Id);
         var teams = await CreateMultipleTeams(1, "ZeroDaySeverityTeam");
         await JoinGame(teams[0], game.Id);
 
@@ -1028,6 +1033,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
     public async Task ScoreAdjustment_ZeroDayBonus_ShouldIgnoreSubmissionQuotaControls()
     {
         var game = await CreateGameWithBloodBonus("0day Quota Isolation Test", packBloods(1.0f, 1.0f, 1.0f));
+        await EnableLegacySumMode(game.Id);
         var challenge = await CreateChallenge(game.Id, "Quota Locked Challenge", "flag{quota-lock}", 1000);
         var teams = await CreateMultipleTeams(1, "ZeroDayQuotaTeam");
         await JoinGame(teams[0], game.Id);
@@ -1095,6 +1101,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
     public async Task ScoreAdjustment_ShouldReject_ZeroDayBonusWithoutSeverity()
     {
         var game = await CreateGameWithBloodBonus("0day Severity Required Test", packBloods(1.0f, 1.0f, 1.0f));
+        await EnableLegacySumMode(game.Id);
         var teams = await CreateMultipleTeams(1, "ZeroDayMissingSeverityTeam");
         await JoinGame(teams[0], game.Id);
 
@@ -1139,6 +1146,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
 
         // Create game with specific scoring setup
         var game = await TestDataSeeder.CreateGameAsync(factory.Services, "Game For Excel Export");
+        await EnableLegacySumMode(game.Id);
         var challenge1 = await TestDataSeeder.CreateStaticChallengeAsync(factory.Services, game.Id,
             "Challenge 1", "flag{one}", originalScore: 1000);
         var challenge2 = await TestDataSeeder.CreateStaticChallengeAsync(factory.Services, game.Id,
@@ -1743,6 +1751,48 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
         await cacheHelper.FlushScoreboardCache(gameId, CancellationToken.None);
     }
 
+    private async Task<Guid> EnableLegacySumMode(int gameId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var game = await context.Games.FindAsync(gameId)
+            ?? throw new InvalidOperationException($"Game {gameId} not found");
+        game.TotalScoreMode = TotalScoreMode.LegacySum;
+
+        var ctf = context.GameScoreComponents
+            .SingleOrDefault(c => c.GameId == gameId && c.Kind == ScoreComponentKind.CtfChallenges);
+        if (ctf is not null)
+        {
+            ctf.FormulaMode = ScoreFormulaMode.LinearWeight;
+            ctf.Weight = 1m;
+            ctf.ShowOnScoreboard = false;
+        }
+
+        var zeroDay = context.GameScoreComponents
+            .SingleOrDefault(c => c.GameId == gameId && c.Key == GameScoreComponent.ZeroDayKey);
+        if (zeroDay is null)
+        {
+            zeroDay = new GameScoreComponent
+            {
+                Id = Guid.NewGuid(),
+                GameId = gameId,
+                Key = GameScoreComponent.ZeroDayKey,
+                Name = "0day得分",
+                Kind = ScoreComponentKind.ManualAdjustment,
+                FormulaMode = ScoreFormulaMode.LinearWeight,
+                Weight = 1m,
+                EnableZeroDayPreset = true,
+                ShowOnScoreboard = true,
+                PublishNotice = true,
+                SortOrder = 1
+            };
+            context.GameScoreComponents.Add(zeroDay);
+        }
+
+        await context.SaveChangesAsync();
+        return zeroDay.Id;
+    }
+
     private async Task AddScoreAdjustment(
         int gameId,
         int teamId,
@@ -1750,6 +1800,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
         int delta,
         ScoreAdjustmentCategory category)
     {
+        var compId = await EnableLegacySumMode(gameId);
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
@@ -1757,11 +1808,13 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
         {
             GameId = gameId,
             TeamId = teamId,
+            ComponentId = compId,
             OperatorId = operatorId,
             Delta = delta,
             Reason = "integration test adjustment",
             Category = category,
             ZeroDaySeverity = category == ScoreAdjustmentCategory.ZeroDayBonus ? ZeroDaySeverity.Critical : null,
+            Revision = 1,
             CreatedAt = DateTimeOffset.UtcNow
         });
 
@@ -1850,7 +1903,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
                 ? team
                 : throw new KeyNotFoundException($"Team {teamId} not found on scoreboard.");
 
-        public int GetTeamScore(int teamId) => GetTeam(teamId).Score;
+        public int GetTeamScore(int teamId) => (int)GetTeam(teamId).Score;
 
         public ChallengeSnapshot GetChallenge(int challengeId) =>
             _challengeMap.TryGetValue(challengeId, out var challenge)
@@ -1902,8 +1955,8 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
     private sealed record ScoreboardTeam(
         int Id,
         string Name,
-        int Score,
-        int ZeroDayScore,
+        decimal Score,
+        decimal ZeroDayScore,
         int Rank,
         int? DivisionId,
         int? DivisionRank,
@@ -2037,7 +2090,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
         }
     }
 
-    private sealed record TimeLineSnapshot(DateTimeOffset Time, int Score)
+    private sealed record TimeLineSnapshot(DateTimeOffset Time, decimal Score)
     {
         public static TimeLineSnapshot FromResponse(TimeLineResponse response) =>
             new(ConvertToDateTime(response.Time), response.Score);
@@ -2070,7 +2123,7 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
     private sealed class TimeLineResponse
     {
         public long Time { get; set; }
-        public int Score { get; set; }
+        public decimal Score { get; set; }
     }
 
     private sealed class ScoreboardItemResponse
@@ -2080,8 +2133,8 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
         public string? Bio { get; set; }
         public int? DivisionId { get; set; }
         public string? Avatar { get; set; }
-        public int Score { get; set; }
-        public int ZeroDayScore { get; set; }
+        public decimal Score { get; set; }
+        public decimal ZeroDayScore { get; set; }
         public int Rank { get; set; }
         public int? DivisionRank { get; set; }
         public long LastSubmissionTime { get; set; }
@@ -2090,14 +2143,14 @@ public class ScoreboardCalculationTests(GZCTFApplicationFactory factory, ITestOu
 
     private sealed class ScoreAdjustmentDtoResponse
     {
-        public int Delta { get; set; }
+        public decimal Delta { get; set; }
         public string? ZeroDaySeverity { get; set; }
         public string? RelatedInfo { get; set; }
     }
 
     private sealed class ZeroDayBonusStatsResponse
     {
-        public int TotalScore { get; set; }
+        public decimal TotalScore { get; set; }
         public int Critical { get; set; }
         public int High { get; set; }
         public int Medium { get; set; }

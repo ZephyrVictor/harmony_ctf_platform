@@ -808,6 +808,11 @@ public class GameController(
         var zeroDayGate = await challengeScoreService.GetZeroDayGateStatus(
             context.Game!.Id, context.Participation.Id, token);
 
+        var primaryLabel = scoreboard.TotalScoreMode == TotalScoreMode.Disabled
+            ? scoreboard.ScoreComponents.FirstOrDefault(c => c.Id == scoreboard.PrimarySortComponentId)?.Name
+                ?? GameScoreComponent.DefaultCtfName
+            : null;
+
         return Ok(new GameDetailModel
         {
             ScoreboardItem = boardItem,
@@ -821,7 +826,10 @@ public class GameController(
             ZeroDayNdayScoreRequirement = zeroDayGate.RequiredScore,
             NdayScore = zeroDayGate.NdayScore,
             CanSubmitZeroDay = zeroDayGate.CanSubmit,
-            CooldownMinutes = context.Game!.CooldownMinutes
+            CooldownMinutes = context.Game!.CooldownMinutes,
+            TotalScoreMode = scoreboard.TotalScoreMode,
+            PrimaryScoreLabel = primaryLabel,
+            TotalScoreRoundingDigits = scoreboard.TotalScoreRoundingDigits
         });
     }
 

@@ -64,6 +64,11 @@ public class TransferGame : IValidatableObject
     public GameSubmissionControlsSection? SubmissionControls { get; set; }
 
     /// <summary>
+    /// Optional multi-component scoring configuration (mapped by component Key)
+    /// </summary>
+    public GameScoringSection? Scoring { get; set; }
+
+    /// <summary>
     /// Game start time
     /// </summary>
     [Required(ErrorMessage = "Start time is required")]
@@ -170,4 +175,40 @@ public class BloodBonusSection
     /// </summary>
     [Range(0, 1023, ErrorMessage = "Third blood bonus must be 0-1023 permille")]
     public int Third { get; set; }
+}
+
+
+public class GameScoringSection
+{
+    public TotalScoreMode TotalScoreMode { get; set; } = TotalScoreMode.Disabled;
+    [MaxLength(2000)]
+    public string? CustomTotalFormula { get; set; }
+    public int CustomFormulaRoundingDigits { get; set; } = 2;
+    public string? PrimarySortComponentKey { get; set; }
+    public string? DefaultTimelineComponentKey { get; set; }
+    public List<TransferScoreComponent> Components { get; set; } = [];
+}
+
+public class TransferScoreComponent
+{
+    [Required]
+    [MaxLength(64)]
+    public string Key { get; set; } = string.Empty;
+
+    [Required]
+    [MaxLength(64)]
+    public string Name { get; set; } = string.Empty;
+
+    public ScoreComponentKind Kind { get; set; } = ScoreComponentKind.ManualAdjustment;
+    public ScoreFormulaMode FormulaMode { get; set; } = ScoreFormulaMode.Excluded;
+    public decimal Weight { get; set; }
+    public decimal? MaxScore { get; set; }
+    public int RoundingDigits { get; set; } = 2;
+    public bool ClampNegativeToZero { get; set; } = true;
+    public bool EnableZeroDayPreset { get; set; }
+    public bool ShowOnScoreboard { get; set; } = true;
+    public bool PublishNotice { get; set; }
+    public int SortOrder { get; set; }
+    public int? TieBreakOrder { get; set; }
+    public TieBreakMetric TieBreakMetric { get; set; } = TieBreakMetric.Weighted;
 }

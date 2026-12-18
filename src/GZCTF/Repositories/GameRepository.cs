@@ -38,6 +38,14 @@ public class GameRepository(
         await Context.AddAsync(game, token);
         await SaveAsync(token);
 
+        var hasCtfComponent = await Context.GameScoreComponents
+            .AnyAsync(c => c.GameId == game.Id && c.Kind == ScoreComponentKind.CtfChallenges, token);
+        if (!hasCtfComponent)
+        {
+            await Context.GameScoreComponents.AddAsync(GameScoreComponent.CreateDefaultCtf(game.Id), token);
+            await SaveAsync(token);
+        }
+
         await cacheHelper.FlushGameListCache(token);
         await cacheHelper.FlushRecentGamesCache(token);
 
@@ -237,6 +245,23 @@ public class GameRepository(
 
             foreach (var part in await Context.Participations.Where(p => p.Game == game).ToArrayAsync(token))
                 await participationRepository.RemoveParticipation(part, false, token);
+
+            // Explicitly remove adjustments (and their cascade audit logs) + snapshots before removing the game,
+            // avoiding PostgreSQL cascade diamond conflict with GameScoreComponents -> ScoreAdjustments (Restrict).
+            var gameAdjustments = await Context.ScoreAdjustments
+                .Where(a => a.GameId == game.Id)
+                .ToListAsync(token);
+            if (gameAdjustments.Count > 0)
+                Context.ScoreAdjustments.RemoveRange(gameAdjustments);
+
+            var gameSnapshots = await Context.GameScoreCalculationSnapshots
+                .Where(s => s.GameId == game.Id)
+                .ToListAsync(token);
+            if (gameSnapshots.Count > 0)
+                Context.GameScoreCalculationSnapshots.RemoveRange(gameSnapshots);
+
+            if (gameAdjustments.Count > 0 || gameSnapshots.Count > 0)
+                await SaveAsync(token);
 
             Context.Remove(game);
 
@@ -482,7 +507,6 @@ public class GameRepository(
         // 5. Sort challenge-level solve markers by submit time.
         // OpenHarmony CTF scoring is level-based: challenge-level solves/bloods are display-only
         // and must not add score on top of SubmissionRecord.ScoreChange.
-        List<ScoreTimelineEvent> scoredTimelineEvents = [];
         foreach (var solve in solves.OrderBy(s => s.SubmitTimeUtc))
         {
             // skip if the team is not in the scoreboard
@@ -585,7 +609,11 @@ public class GameRepository(
         }
 
         // 5.5. incorporate SubmissionRecords scores (level flag hits, penalties, refunds, and bonuses)
-        foreach (var rec in submissionRecordsDetail)
+        var ctfRawByParticipant = new Dictionary<int, decimal>(items.Count);
+        var ctfTimelineEvents = new List<CtfTimelineRecord>(submissionRecordsDetail.Count);
+        var seenSolvedPairs = new HashSet<(int ParticipationId, Guid TrackId, int Level)>();
+
+        foreach (var rec in submissionRecordsDetail.OrderBy(r => r.SubmitTimeUtc))
         {
             if (!items.TryGetValue(rec.ParticipationId, out var item))
                 continue;
@@ -594,21 +622,26 @@ public class GameRepository(
 
             if (rec.MatchedFlagId is null)
             {
-                item.Score += rec.ScoreChange;
-                scoredTimelineEvents.Add(new ScoreTimelineEvent(
+                ctfRawByParticipant[rec.ParticipationId] =
+                    ctfRawByParticipant.GetValueOrDefault(rec.ParticipationId) + rec.ScoreChange;
+                ctfTimelineEvents.Add(new CtfTimelineRecord(
                     rec.ParticipationId,
                     rec.SubmitTimeUtc,
-                    rec.ScoreChange));
+                    rec.ScoreChange,
+                    false));
                 continue;
             }
 
             if (!isPositiveFlagScore)
                 continue;
 
+            if (!challenges.TryGetValue(rec.ChallengeId, out var recChallenge))
+                continue;
+
             var division = item.DivisionId is { } div ? divisions.GetValueOrDefault(div) : null;
             var withinGameWindow = rec.SubmitTimeUtc >= game.StartTimeUtc &&
                                    rec.SubmitTimeUtc < game.EndTimeUtc;
-            var challengeDeadline = challenges[rec.ChallengeId].DeadlineUtc;
+            var challengeDeadline = recChallenge.DeadlineUtc;
             var withinDeadline = !challengeDeadline.HasValue ||
                                  rec.SubmitTimeUtc <= challengeDeadline.Value;
 
@@ -617,147 +650,76 @@ public class GameRepository(
                 || !CheckDivisionPermission(division, GamePermission.GetScore, rec.ChallengeId))
                 continue;
 
-            item.Score += rec.ScoreChange;
-            scoredTimelineEvents.Add(new ScoreTimelineEvent(
+            var isFirstSolvedPair = rec.TrackId is { } tid && rec.Level is { } lvl &&
+                                    seenSolvedPairs.Add((rec.ParticipationId, tid, lvl));
+
+            ctfRawByParticipant[rec.ParticipationId] =
+                ctfRawByParticipant.GetValueOrDefault(rec.ParticipationId) + rec.ScoreChange;
+            ctfTimelineEvents.Add(new CtfTimelineRecord(
                 rec.ParticipationId,
                 rec.SubmitTimeUtc,
-                rec.ScoreChange));
+                rec.ScoreChange,
+                isFirstSolvedPair));
 
             if (rec.SubmitTimeUtc > item.LastSubmissionTime)
                 item.LastSubmissionTime = rec.SubmitTimeUtc;
         }
 
-        // 5.6. update LastSubmissionTime from SubmissionRecords
-        // SolvedChallenges is populated only from FirstSolves (step 5.2),
-        // which (per D7) is created when ANY track's all levels are solved.
-        foreach (var rec in submissionRecordsDetail)
+        // 5.6. In LegacySum, preserve exact historical LastSubmissionTime behavior for zero-diff compatibility
+        if (game.TotalScoreMode == TotalScoreMode.LegacySum)
         {
-            if (!items.TryGetValue(rec.ParticipationId, out var item))
-                continue;
+            foreach (var rec in submissionRecordsDetail)
+            {
+                if (!items.TryGetValue(rec.ParticipationId, out var item))
+                    continue;
 
-            if (rec.MatchedFlagId is not null
-                && rec.ScoreChange > 0
-                && rec.SubmitTimeUtc > item.LastSubmissionTime)
-                item.LastSubmissionTime = rec.SubmitTimeUtc;
+                if (rec.MatchedFlagId is not null
+                    && rec.ScoreChange > 0
+                    && rec.SubmitTimeUtc > item.LastSubmissionTime)
+                    item.LastSubmissionTime = rec.SubmitTimeUtc;
+            }
         }
 
-        // 5.7. 应用 ScoreAdjustment（手动调分 + 0day 加分）
-        // items 当前以 ParticipantId 为键，每个 item.Id 是 TeamId
-        var adjustments = await Context.ScoreAdjustments
+        // 5.7. Load scoring components & non-voided ScoreAdjustments and delegate to ScoreboardScoringEngine
+        var scoreComponents = await Context.GameScoreComponents
             .AsNoTracking()
-            .Where(a => a.GameId == game.Id)
-            .Select(a => new
-            {
-                a.TeamId,
-                a.Delta,
-                a.CreatedAt
-            })
+            .Where(c => c.GameId == game.Id)
+            .OrderBy(c => c.SortOrder)
+            .ThenBy(c => c.CreatedAt)
             .ToListAsync(token);
 
-        var adjustmentsByTeam = adjustments
-            .GroupBy(a => a.TeamId)
-            .ToDictionary(g => g.Key, g => g.Sum(a => a.Delta));
+        var adjustments = await Context.ScoreAdjustments
+            .AsNoTracking()
+            .Where(a => a.GameId == game.Id && !a.IsVoided)
+            .Select(a => new AdjustmentScoreRecord(
+                a.TeamId,
+                a.ComponentId,
+                a.Delta,
+                a.CreatedAt))
+            .ToListAsync(token);
 
-        foreach (var item in items.Values)
+        var staticEnabledChallengeScoreSum = challengeMetas.Values
+            .Sum(m => (decimal)(m.ConfiguredScore ?? m.OriginalScore));
+
+        var computation = ScoreboardScoringEngine.Compute(new ScoreboardComputationInput
         {
-            if (adjustmentsByTeam.TryGetValue(item.Id, out var delta))
-            {
-                item.ZeroDayScore = delta;
-                item.Score += delta;
-            }
-        }
-
-        var participationIdByTeamId = items.Values.ToDictionary(i => i.Id, i => i.ParticipantId);
-        foreach (var adjustment in adjustments)
-        {
-            if (adjustment.Delta == 0)
-                continue;
-
-            if (!participationIdByTeamId.TryGetValue(adjustment.TeamId, out var participantId))
-                continue;
-
-            scoredTimelineEvents.Add(new ScoreTimelineEvent(
-                participantId,
-                adjustment.CreatedAt,
-                adjustment.Delta));
-        }
-
-        // group actually-scored FirstSolve and SubmissionRecord events for timeline generation
-        var timelineByTeam = scoredTimelineEvents
-            .GroupBy(r => r.ParticipationId)
-            .ToDictionary(g => g.Key, g => g.AsEnumerable());
-
-        // 6. sort scoreboard items by score and last submission time
-        items = items.Values
-            .OrderByDescending(i => i.Score)
-            .ThenBy(i => i.LastSubmissionTime)
-            .ToDictionary(i => i.Id); // team id -> scoreboard item
-
-        // 7. update rank and organization rank
-        var currentRank = 1;
-        Dictionary<int, int> ranks = [];
-        Dictionary<int, HashSet<int>> topTeams = new() { [0] = [] };
-
-        foreach (var item in items.Values)
-        {
-            var division = item.DivisionId is { } div ? divisions.GetValueOrDefault(div) : null;
-
-            if (CheckDivisionPermission(division, GamePermission.RankOverall))
-            {
-                item.Rank = currentRank++;
-
-                if (item.Rank <= 10)
-                    topTeams[0].Add(item.Id);
-            }
-
-            if (division is null)
-                continue;
-
-            if (ranks.TryGetValue(division.Id, out var rank))
-            {
-                item.DivisionRank = rank + 1;
-                ranks[division.Id]++;
-                if (item.DivisionRank <= 10)
-                    topTeams[division.Id].Add(item.Id);
-            }
-            else
-            {
-                item.DivisionRank = 1;
-                ranks[division.Id] = 1;
-                topTeams[division.Id] = [item.Id];
-            }
-        }
-
-        // 7. generate top timelines from SubmissionRecords (covers all score changes)
-        var timelines = topTeams.ToDictionary(
-            i => i.Key,
-            i => i.Value.Select(tid =>
-                {
-                    var item = items[tid];
-
-                    var events = timelineByTeam.TryGetValue(item.ParticipantId, out var records)
-                        ? records.Select(r => (Time: r.SubmitTimeUtc, Score: r.ScoreChange))
-                            .OrderBy(e => e.Time)
-                            .ToArray()
-                        : Array.Empty<(DateTimeOffset Time, int Score)>();
-
-                    var timelineItems = new List<TimeLine>();
-                    var cumulativeScore = 0;
-                    foreach (var e in events)
-                    {
-                        cumulativeScore += e.Score;
-                        timelineItems.Add(new TimeLine { Score = cumulativeScore, Time = e.Time });
-                    }
-
-                    return new TopTimeLine
-                    {
-                        Id = item.Id,
-                        Name = item.Name,
-                        Items = DownsampleTimeline(timelineItems)
-                    };
-                }
-            )
-        );
+            GameId = game.Id,
+            TotalScoreMode = game.TotalScoreMode,
+            PrimarySortComponentId = game.PrimarySortComponentId,
+            DefaultTimelineComponentId = game.DefaultTimelineComponentId,
+            CustomTotalFormula = game.CustomTotalFormula,
+            CustomFormulaRoundingDigits = game.CustomFormulaRoundingDigits,
+            GameStartTimeUtc = game.StartTimeUtc,
+            StaticEnabledChallengeScoreSum = staticEnabledChallengeScoreSum,
+            Components = scoreComponents,
+            Items = items,
+            Divisions = divisions,
+            CtfRawScoreByParticipantId = ctfRawByParticipant,
+            Adjustments = adjustments,
+            CtfTimelineEvents = ctfTimelineEvents,
+            HasRankOverallPermission = div => CheckDivisionPermission(div, GamePermission.RankOverall),
+            Downsample = list => DownsampleTimeline(list)
+        });
 
         // 8. construct the final scoreboard model
         var challengesDict = challenges
@@ -768,9 +730,20 @@ public class GameRepository(
         return new()
         {
             Challenges = challengesDict,
-            Items = items,
+            Items = computation.OrderedItems,
             Divisions = divisions,
-            TimeLines = timelines,
+            TimeLines = computation.LegacyTimelines,
+            ComponentTimeLines = computation.ComponentTimeLines,
+            ComponentTimeLineLabels = computation.ComponentTimeLineLabels,
+            TotalScoreMode = game.TotalScoreMode,
+            TotalScoreRoundingDigits = computation.TotalScoreRoundingDigits,
+            PrimarySortComponentId = computation.PrimarySortComponentId,
+            DefaultTimelineComponentId = computation.DefaultTimelineComponentId,
+            ScoreComponents = computation.PublicComponents,
+            InternalCustomFormula = game.TotalScoreMode == TotalScoreMode.CustomFormula ? game.CustomTotalFormula : null,
+            InternalCustomFormulaRoundingDigits = computation.TotalScoreRoundingDigits,
+            InternalAllComponents = computation.InternalAllComponents,
+            InternalAllTeamRawScores = computation.InternalAllTeamRawScores,
             BloodBonusValue = game.BloodBonus.Val
         };
     }
@@ -808,11 +781,6 @@ public class GameRepository(
         DateTimeOffset SubmitTimeUtc,
         Guid? TrackId,
         int? Level);
-
-    private readonly record struct ScoreTimelineEvent(
-        int ParticipationId,
-        DateTimeOffset SubmitTimeUtc,
-        int ScoreChange);
 
     internal static List<TimeLine> DownsampleTimeline(List<TimeLine> items,
         int maxPoints = MaxTimelinePointsPerTeam)

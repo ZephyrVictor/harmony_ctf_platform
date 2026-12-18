@@ -19,6 +19,7 @@ import cx from 'clsx'
 import { FC, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
+import { formatScoreNumber } from '@Utils/AdminScoreApi'
 import { ErrorCodes } from '@Utils/Shared'
 import { useIsMobile } from '@Utils/ThemeOverride'
 import { useGameTeamInfo } from '@Hooks/useGame'
@@ -58,6 +59,13 @@ export const TeamRank: FC<CardProps> = (props) => {
   }, [error])
 
   const rank = teamInfo?.rank
+  const scoreLabel = teamInfo?.primaryScoreLabel || t('game.label.score_table.score')
+  const hasTotalScore =
+    teamInfo?.totalScoreMode === 'Composite' || teamInfo?.totalScoreMode === 'CustomFormula'
+  const totalDigits = teamInfo?.totalScoreRoundingDigits ?? 2
+  const displayScore = hasTotalScore
+    ? formatScoreNumber(rank?.totalScore ?? rank?.score ?? 0, totalDigits)
+    : formatScoreNumber(rank?.score ?? 0)
 
   const item = (label: string, value?: null | string | number) => (
     <Stack gap={2}>
@@ -95,7 +103,7 @@ export const TeamRank: FC<CardProps> = (props) => {
         <Group grow ta="center">
           {item(t('game.label.score_table.rank_total'), rank?.rank || '-')}
           {division && item(t('game.label.score_table.rank_division'), rank?.divisionRank)}
-          {item(t('game.label.score_table.score'), rank?.score)}
+          {item(scoreLabel, displayScore)}
           {item(t('game.label.score_table.solved_count'), rank?.solvedCount)}
         </Group>
         <Progress value={solved * 100} />

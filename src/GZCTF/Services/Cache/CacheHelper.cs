@@ -247,17 +247,17 @@ public static class CacheKey
     /// <summary>
     /// Scoreboard cache
     /// </summary>
-    public static string ScoreBoard(int id) => $"_ScoreBoard_{id}";
+    public static string ScoreBoard(int id) => $"_ScoreBoard_v3_{id}";
 
     /// <summary>
     /// Scoreboard cache
     /// </summary>
-    public static string ScoreBoard(string id) => $"_ScoreBoard_{id}";
+    public static string ScoreBoard(string id) => $"_ScoreBoard_v3_{id}";
 
     /// <summary>
     /// Game cache
     /// </summary>
-    public static string GameCache(int id) => $"_GameCache_{id}";
+    public static string GameCache(int id) => $"_GameCache_v3_{id}";
 
     /// <summary>
     /// Game notice cache

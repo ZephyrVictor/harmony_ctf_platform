@@ -272,7 +272,8 @@
       "events": "事件监控",
       "index": "比赛监控",
       "submissions": "提交记录",
-      "traffic": "流量捕获"
+      "traffic": "流量捕获",
+      "score_audit": "调分与审计"
     },
     "scoreboard": "积分总榜"
   },

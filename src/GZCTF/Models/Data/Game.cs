@@ -106,6 +106,32 @@ public partial class Game
     public int ChallengeTotalTeamSubmissionLimitFactor { get; set; } = 200;
 
     /// <summary>
+    /// 总分计算模式：Disabled（默认，各评分项独立）、Composite（多维加权总分）、LegacySum（历史初赛兼容）
+    /// </summary>
+    public TotalScoreMode TotalScoreMode { get; set; } = TotalScoreMode.Disabled;
+
+    /// <summary>
+    /// Disabled 模式下排行榜默认主排序列 ID（无 DB 外键，应用层校验；null 时回退内置 CTF 项）
+    /// </summary>
+    public Guid? PrimarySortComponentId { get; set; }
+
+    /// <summary>
+    /// 折线图默认展示列 ID（无 DB 外键，应用层校验；null 时回退内置 CTF 项）
+    /// </summary>
+    public Guid? DefaultTimelineComponentId { get; set; }
+
+    /// <summary>
+    /// CustomFormula 模式下的类 Excel 自定义总分计算公式（不公开给选手）
+    /// </summary>
+    [MaxLength(2000)]
+    public string? CustomTotalFormula { get; set; }
+
+    /// <summary>
+    /// CustomFormula 模式最终总分小数保留位数（0..4，默认 2，AwayFromZero）
+    /// </summary>
+    public int CustomFormulaRoundingDigits { get; set; } = 2;
+
+    /// <summary>
     /// Teams can join without review
     /// </summary>
     public bool AcceptWithoutReview { get; set; }
@@ -293,6 +319,13 @@ public partial class Game
     /// List of divisions for the game
     /// </summary>
     public HashSet<Division>? Divisions { get; set; }
+
+    /// <summary>
+    /// Configurable scoring components for the game
+    /// </summary>
+    [JsonIgnore]
+    [MemoryPackIgnore]
+    public List<GameScoreComponent> ScoreComponents { get; set; } = [];
 
     #endregion Db Relationship
 }

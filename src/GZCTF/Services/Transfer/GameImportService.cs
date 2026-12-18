@@ -245,11 +245,19 @@ public class GameImportService(
                 game.PosterHash = context.Game.PosterHash;
             }
 
+            if (context.Game.Scoring is not null)
+                game.TotalScoreMode = context.Game.Scoring.TotalScoreMode;
+
             // Create game in database
             game = await gameRepository.CreateGame(game, ct)
                    ?? throw new InvalidOperationException("Failed to create game in database");
 
             // Note: CreateGame automatically generates PublicKey/PrivateKey via game.GenerateKeyPair(_xorKey)
+            // and initializes the built-in CtfChallenges component.
+            if (context.Game.Scoring is { } scoring)
+            {
+                await ImportScoreComponentsAsync(game, scoring, ct);
+            }
 
             // Import divisions (basic info only, permissions will be set after challenges)
             await ImportDivisionsAsync(game, context, ct);
@@ -279,6 +287,104 @@ public class GameImportService(
 
             throw;
         }
+    }
+
+    private async Task ImportScoreComponentsAsync(Game game, GameScoringSection scoring, CancellationToken ct)
+    {
+        var existingCtf = await dbContext.GameScoreComponents
+            .FirstOrDefaultAsync(c => c.GameId == game.Id && c.Kind == ScoreComponentKind.CtfChallenges, ct);
+
+        var idByKey = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        if (existingCtf is not null)
+            idByKey[existingCtf.Key] = existingCtf.Id;
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var tc in scoring.Components)
+        {
+            if (tc.Kind == ScoreComponentKind.CtfChallenges)
+            {
+                if (existingCtf is null)
+                {
+                    existingCtf = GameScoreComponent.CreateDefaultCtf(game.Id);
+                    dbContext.GameScoreComponents.Add(existingCtf);
+                }
+                existingCtf.Name = string.IsNullOrWhiteSpace(tc.Name) ? GameScoreComponent.DefaultCtfName : tc.Name.Trim();
+                existingCtf.FormulaMode = tc.FormulaMode;
+                existingCtf.Weight = Math.Clamp(tc.Weight, 0m, 10000m);
+                existingCtf.MaxScore = tc.MaxScore is > 0m ? tc.MaxScore : null;
+                existingCtf.RoundingDigits = Math.Clamp(tc.RoundingDigits, 0, 4);
+                existingCtf.ClampNegativeToZero = tc.ClampNegativeToZero;
+                existingCtf.ShowOnScoreboard = tc.ShowOnScoreboard;
+                existingCtf.SortOrder = tc.SortOrder;
+                existingCtf.TieBreakOrder = tc.TieBreakOrder;
+                existingCtf.TieBreakMetric = tc.TieBreakMetric;
+                existingCtf.UpdatedAt = now;
+                idByKey[tc.Key] = existingCtf.Id;
+                idByKey[existingCtf.Key] = existingCtf.Id;
+            }
+            else
+            {
+                var usedKeys = new HashSet<string>(idByKey.Keys, StringComparer.OrdinalIgnoreCase);
+                var rawKey = string.IsNullOrWhiteSpace(tc.Key) ? "item" : tc.Key.Trim().ToLowerInvariant();
+                var key = ScoreFormulaEngine.IsValidFormulaKey(rawKey) && !usedKeys.Contains(rawKey)
+                    ? rawKey
+                    : ScoreFormulaEngine.NormalizeLegacyKey(rawKey, usedKeys);
+
+                var entity = new GameScoreComponent
+                {
+                    Id = Guid.NewGuid(),
+                    GameId = game.Id,
+                    Key = key,
+                    Name = string.IsNullOrWhiteSpace(tc.Name) ? key : tc.Name.Trim(),
+                    Kind = ScoreComponentKind.ManualAdjustment,
+                    FormulaMode = tc.FormulaMode,
+                    Weight = Math.Clamp(tc.Weight, 0m, 10000m),
+                    MaxScore = tc.MaxScore is > 0m ? tc.MaxScore : null,
+                    RoundingDigits = Math.Clamp(tc.RoundingDigits, 0, 4),
+                    ClampNegativeToZero = tc.ClampNegativeToZero,
+                    EnableZeroDayPreset = tc.EnableZeroDayPreset,
+                    ShowOnScoreboard = tc.ShowOnScoreboard,
+                    PublishNotice = tc.PublishNotice,
+                    SortOrder = tc.SortOrder,
+                    TieBreakOrder = tc.TieBreakOrder,
+                    TieBreakMetric = tc.TieBreakMetric,
+                    IsArchived = false,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                dbContext.GameScoreComponents.Add(entity);
+                idByKey[key] = entity.Id;
+                if (!string.IsNullOrWhiteSpace(tc.Key))
+                    idByKey[tc.Key.Trim()] = entity.Id;
+            }
+        }
+
+        game.TotalScoreMode = scoring.TotalScoreMode;
+        game.CustomTotalFormula = string.IsNullOrWhiteSpace(scoring.CustomTotalFormula)
+            ? null
+            : scoring.CustomTotalFormula.Trim();
+        game.CustomFormulaRoundingDigits = Math.Clamp(scoring.CustomFormulaRoundingDigits, 0, 4);
+        game.PrimarySortComponentId = !string.IsNullOrWhiteSpace(scoring.PrimarySortComponentKey) &&
+                                      idByKey.TryGetValue(scoring.PrimarySortComponentKey.Trim(), out var psId)
+            ? psId
+            : null;
+        game.DefaultTimelineComponentId = !string.IsNullOrWhiteSpace(scoring.DefaultTimelineComponentKey) &&
+                                          idByKey.TryGetValue(scoring.DefaultTimelineComponentKey.Trim(), out var dtId)
+            ? dtId
+            : null;
+
+        if (game.TotalScoreMode == TotalScoreMode.CustomFormula)
+        {
+            var validKeySet = new HashSet<string>(idByKey.Keys, StringComparer.OrdinalIgnoreCase);
+            var parseRes = ScoreFormulaEngine.Parse(game.CustomTotalFormula, validKeySet);
+            if (!parseRes.IsValid)
+            {
+                var errMsg = string.Join("; ", parseRes.Errors.Select(e => e.Message));
+                throw new InvalidOperationException($"Invalid CustomTotalFormula in imported game: {errMsg}");
+            }
+        }
+
+        await dbContext.SaveChangesAsync(ct);
     }
 
     /// <summary>

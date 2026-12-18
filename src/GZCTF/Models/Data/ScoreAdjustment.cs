@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,11 +26,18 @@ public class ScoreAdjustment
     [JsonIgnore]
     public Team Team { get; set; } = null!;
 
+    [Required]
+    public Guid ComponentId { get; set; }
+
+    [JsonIgnore]
+    public GameScoreComponent Component { get; set; } = null!;
+
     /// <summary>
-    /// 分值变化：正数=加分，负数=扣分
+    /// 分值变化：正数=加分，负数=扣分（支持精确小数，最多 4 位）
     /// </summary>
     [Required]
-    public int Delta { get; set; }
+    [Column(TypeName = "numeric(18,4)")]
+    public decimal Delta { get; set; }
 
     [Required]
     [MaxLength(512)]
@@ -49,6 +57,18 @@ public class ScoreAdjustment
     [MaxLength(256)]
     public string? RelatedInfo { get; set; }
 
+    /// <summary>
+    /// 软作废标记；作废后不参与计分与统计，仍保留于审计历史中
+    /// </summary>
+    [Required]
+    public bool IsVoided { get; set; }
+
+    /// <summary>
+    /// 乐观锁版本号：创建时为 1，每次编辑/作废/恢复递增 +1，与最新一条审计日志 Revision 严格一致
+    /// </summary>
+    [Required]
+    public int Revision { get; set; } = 1;
+
     [Required]
     public Guid OperatorId { get; set; }
 
@@ -57,16 +77,26 @@ public class ScoreAdjustment
 
     [Required]
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public Guid? UpdatedById { get; set; }
+
+    [JsonIgnore]
+    public UserInfo? UpdatedBy { get; set; }
+
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    [JsonIgnore]
+    public List<ScoreAdjustmentAuditLog> AuditLogs { get; set; } = [];
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[JsonConverter(typeof(JsonStringEnumConverter<ScoreAdjustmentCategory>))]
 public enum ScoreAdjustmentCategory
 {
     Manual,
     ZeroDayBonus
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[JsonConverter(typeof(JsonStringEnumConverter<ZeroDaySeverity>))]
 public enum ZeroDaySeverity
 {
     Critical,

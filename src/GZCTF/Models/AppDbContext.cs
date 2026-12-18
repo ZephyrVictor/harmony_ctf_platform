@@ -48,6 +48,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) :
     public DbSet<BigScreenEvent> BigScreenEvents { get; set; } = null!;
     public DbSet<CompetitionSetting> CompetitionSettings { get; set; } = null!;
     public DbSet<ScoreAdjustment> ScoreAdjustments { get; set; } = null!;
+    public DbSet<GameScoreComponent> GameScoreComponents { get; set; } = null!;
+    public DbSet<ScoreAdjustmentAuditLog> ScoreAdjustmentAuditLogs { get; set; } = null!;
+    public DbSet<GameScoreCalculationSnapshot> GameScoreCalculationSnapshots { get; set; } = null!;
     public DbSet<ChallengeTrack> ChallengeTracks { get; set; } = null!;
     public DbSet<ChallengeLevelConfig> ChallengeLevelConfigs { get; set; } = null!;
     public DbSet<ChallengeLockState> ChallengeLockStates { get; set; } = null!;
@@ -106,6 +109,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) :
                 .HasDefaultValue(20);
             entity.Property(e => e.ChallengeTotalTeamSubmissionLimitFactor)
                 .HasDefaultValue(200);
+
+            entity.Property(e => e.TotalScoreMode)
+                .HasConversion<string>()
+                .HasMaxLength(20)
+                .HasDefaultValue(TotalScoreMode.Disabled);
+            entity.Property(e => e.CustomTotalFormula)
+                .HasMaxLength(2000);
+            entity.Property(e => e.CustomFormulaRoundingDigits)
+                .HasDefaultValue(2);
 
             entity.HasMany(e => e.GameEvents)
                 .WithOne(e => e.Game)
@@ -635,6 +647,43 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) :
             entity.Property(e => e.Key).HasMaxLength(100);
         });
 
+        builder.Entity<GameScoreComponent>(entity =>
+        {
+            entity.HasOne(e => e.Game)
+                .WithMany(g => g.ScoreComponents)
+                .HasForeignKey(e => e.GameId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.GameId, e.Key })
+                .IsUnique()
+                .HasDatabaseName("IX_GameScoreComponents_GameId_Key");
+
+            entity.HasIndex(e => e.GameId)
+                .IsUnique()
+                .HasFilter("\"Kind\" = 'CtfChallenges'")
+                .HasDatabaseName("IX_GameScoreComponents_GameId_CtfUnique");
+
+            entity.HasIndex(e => new { e.GameId, e.SortOrder });
+
+            entity.Property(e => e.Kind)
+                .HasConversion<string>()
+                .HasMaxLength(32);
+
+            entity.Property(e => e.FormulaMode)
+                .HasConversion<string>()
+                .HasMaxLength(32);
+
+            entity.Property(e => e.TieBreakMetric)
+                .HasConversion<string>()
+                .HasMaxLength(16);
+
+            entity.Property(e => e.Weight)
+                .HasColumnType("numeric(18,4)");
+
+            entity.Property(e => e.MaxScore)
+                .HasColumnType("numeric(18,4)");
+        });
+
         builder.Entity<ScoreAdjustment>(entity =>
         {
             entity.HasOne(e => e.Game)
@@ -647,13 +696,34 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) :
                 .HasForeignKey(e => e.TeamId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            entity.HasOne(e => e.Component)
+                .WithMany()
+                .HasForeignKey(e => e.ComponentId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             entity.HasOne(e => e.Operator)
                 .WithMany()
                 .HasForeignKey(e => e.OperatorId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(e => e.UpdatedBy)
+                .WithMany()
+                .HasForeignKey(e => e.UpdatedById)
+                .OnDelete(DeleteBehavior.SetNull);
+
             entity.HasIndex(e => new { e.GameId, e.TeamId });
             entity.HasIndex(e => new { e.GameId, e.Category });
+            entity.HasIndex(e => new { e.GameId, e.ComponentId, e.IsVoided });
+
+            entity.Property(e => e.Delta)
+                .HasColumnType("numeric(18,4)");
+
+            entity.Property(e => e.IsVoided)
+                .HasDefaultValue(false);
+
+            entity.Property(e => e.Revision)
+                .HasDefaultValue(1)
+                .IsConcurrencyToken();
 
             entity.Property(e => e.Category)
                 .HasConversion<string>()
@@ -662,6 +732,79 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) :
             entity.Property(e => e.ZeroDaySeverity)
                 .HasConversion<string>()
                 .HasMaxLength(20);
+        });
+
+        builder.Entity<ScoreAdjustmentAuditLog>(entity =>
+        {
+            entity.HasOne(e => e.Adjustment)
+                .WithMany(a => a.AuditLogs)
+                .HasForeignKey(e => e.AdjustmentId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Operator)
+                .WithMany()
+                .HasForeignKey(e => e.OperatorId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(e => new { e.AdjustmentId, e.Revision })
+                .IsUnique()
+                .HasDatabaseName("IX_ScoreAdjustmentAuditLogs_AdjustmentId_Revision");
+
+            entity.HasIndex(e => new { e.GameId, e.CreatedAt });
+
+            entity.Property(e => e.Action)
+                .HasConversion<string>()
+                .HasMaxLength(20);
+
+            entity.Property(e => e.OldZeroDaySeverity)
+                .HasConversion<string>()
+                .HasMaxLength(20);
+
+            entity.Property(e => e.NewZeroDaySeverity)
+                .HasConversion<string>()
+                .HasMaxLength(20);
+
+            entity.Property(e => e.OldDelta)
+                .HasColumnType("numeric(18,4)");
+
+            entity.Property(e => e.NewDelta)
+                .HasColumnType("numeric(18,4)");
+        });
+
+        builder.Entity<GameScoreCalculationSnapshot>(entity =>
+        {
+            entity.HasOne(e => e.Game)
+                .WithMany()
+                .HasForeignKey(e => e.GameId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Operator)
+                .WithMany()
+                .HasForeignKey(e => e.OperatorId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(e => e.GameId)
+                .IsUnique()
+                .HasFilter("\"IsArchive\" = false")
+                .HasDatabaseName("IX_GameScoreCalculationSnapshots_GameId_LiveLatest");
+
+            entity.HasIndex(e => new { e.GameId, e.IsArchive, e.CreatedAt });
+
+            entity.Property(e => e.TriggerType)
+                .HasConversion<string>()
+                .HasMaxLength(24);
+
+            entity.Property(e => e.TotalScoreMode)
+                .HasConversion<string>()
+                .HasMaxLength(20);
+            entity.Property(e => e.FormulaExpression)
+                .HasMaxLength(2000);
+
+            entity.Property(e => e.ComponentsMetaJson)
+                .HasColumnType("jsonb");
+
+            entity.Property(e => e.TeamBreakdownJson)
+                .HasColumnType("jsonb");
         });
 
         builder.Entity<ChallengeTrack>(entity =>

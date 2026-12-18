@@ -62,6 +62,42 @@ public static class TransferExtensions
             if (!string.IsNullOrWhiteSpace(game.PosterHash))
                 transfer.PosterHash = game.PosterHash;
 
+            // Multi-component scoring configuration (active components mapped by Key)
+            var activeComponents = game.ScoreComponents?
+                .Where(c => !c.IsArchived)
+                .OrderBy(c => c.SortOrder)
+                .ToList() ?? [];
+
+            if (activeComponents.Count > 0 || game.TotalScoreMode != TotalScoreMode.Disabled)
+            {
+                var keyById = activeComponents.ToDictionary(c => c.Id, c => c.Key);
+                transfer.Scoring = new GameScoringSection
+                {
+                    TotalScoreMode = game.TotalScoreMode,
+                    CustomTotalFormula = game.CustomTotalFormula,
+                    CustomFormulaRoundingDigits = game.CustomFormulaRoundingDigits,
+                    PrimarySortComponentKey = game.PrimarySortComponentId is { } psId && keyById.TryGetValue(psId, out var psKey) ? psKey : null,
+                    DefaultTimelineComponentKey = game.DefaultTimelineComponentId is { } dtId && keyById.TryGetValue(dtId, out var dtKey) ? dtKey : null,
+                    Components = activeComponents.Select(c => new TransferScoreComponent
+                    {
+                        Key = c.Key,
+                        Name = c.Name,
+                        Kind = c.Kind,
+                        FormulaMode = c.FormulaMode,
+                        Weight = c.Weight,
+                        MaxScore = c.MaxScore,
+                        RoundingDigits = c.RoundingDigits,
+                        ClampNegativeToZero = c.ClampNegativeToZero,
+                        EnableZeroDayPreset = c.EnableZeroDayPreset,
+                        ShowOnScoreboard = c.ShowOnScoreboard,
+                        PublishNotice = c.PublishNotice,
+                        SortOrder = c.SortOrder,
+                        TieBreakOrder = c.TieBreakOrder,
+                        TieBreakMetric = c.TieBreakMetric
+                    }).ToList()
+                };
+            }
+
             return transfer;
         }
     }

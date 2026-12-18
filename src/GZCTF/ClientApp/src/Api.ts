@@ -2697,6 +2697,42 @@ export interface GameJoinModel {
   commitmentAccepted: boolean;
 }
 
+export type TotalScoreMode = "Disabled" | "Composite" | "CustomFormula" | "LegacySum";
+export type ScoreComponentKind = "CtfChallenges" | "ManualAdjustment";
+export type ScoreFormulaMode = "Excluded" | "MaxNormalized" | "FixedMaxNormalized" | "LinearWeight";
+export type TieBreakMetric = "Weighted" | "Raw";
+
+export interface ScoreComponentMeta {
+  id: string;
+  key: string;
+  name: string;
+  kind: ScoreComponentKind;
+  formulaMode: ScoreFormulaMode;
+  weight: number;
+  maxScore?: number | null;
+  effectiveDenominator?: number | null;
+  roundingDigits: number;
+  showOnScoreboard: boolean;
+  includedInTotal: boolean;
+  enableZeroDayPreset: boolean;
+  sortOrder: number;
+  tieBreakOrder?: number | null;
+  tieBreakMetric: TieBreakMetric;
+}
+
+export interface ComponentScoreDetail {
+  rawScore: number;
+  weightedScore: number;
+  denominator?: number | null;
+  includedInTotal: boolean;
+}
+
+export interface ComponentTimeLineGroup {
+  key: string;
+  label: string;
+  divisions: TimeLineItem[];
+}
+
 /** Scoreboard */
 export interface ScoreboardModel {
   /**
@@ -2709,8 +2745,14 @@ export interface ScoreboardModel {
    * @format int64
    */
   bloodBonus: number;
+  totalScoreMode?: TotalScoreMode;
+  totalScoreRoundingDigits?: number;
+  primarySortComponentId?: string | null;
+  defaultTimelineComponentId?: string | null;
+  scoreComponents?: ScoreComponentMeta[];
   /** List of top ten timelines */
   timelines: TimeLineItem[];
+  componentTimelines?: ComponentTimeLineGroup[];
   /** List of team information */
   items: ScoreboardItem[];
   /** List of division information */
@@ -2783,11 +2825,14 @@ export interface ScoreboardItem {
    * @format int32
    */
   score: number;
+  /** Composite total score (null when Disabled) */
+  totalScore?: number | null;
   /**
    * Score adjustment total displayed as 0day score
-   * @format int32
    */
   zeroDayScore: number;
+  /** Per-component raw & weighted breakdown */
+  componentScores?: Record<string, ComponentScoreDetail>;
   /**
    * Rank
    * @format int32
@@ -3070,6 +3115,9 @@ export interface GameDetailModel {
   canSubmitZeroDay?: boolean;
   /** 题目冷却分钟数。0 = 不限流 */
   cooldownMinutes?: number;
+  totalScoreMode?: TotalScoreMode;
+  primaryScoreLabel?: string | null;
+  totalScoreRoundingDigits?: number;
 }
 
 /** Participation for review (Admin) */

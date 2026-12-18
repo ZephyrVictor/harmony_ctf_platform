@@ -106,14 +106,30 @@ public class TeamProgressTests(GZCTFApplicationFactory factory)
                     Level = 1,
                     SubmissionType = "Correct"
                 });
+            var zeroDayComp = new GameScoreComponent
+            {
+                Id = Guid.NewGuid(),
+                GameId = game.Id,
+                Key = GameScoreComponent.ZeroDayKey,
+                Name = "0day得分",
+                Kind = ScoreComponentKind.ManualAdjustment,
+                FormulaMode = ScoreFormulaMode.LinearWeight,
+                Weight = 1m,
+                EnableZeroDayPreset = true,
+                ShowOnScoreboard = true,
+                SortOrder = 1
+            };
+            context.GameScoreComponents.Add(zeroDayComp);
             context.ScoreAdjustments.Add(new ScoreAdjustment
             {
                 GameId = game.Id,
                 TeamId = team.Id,
-                Delta = 100,
+                ComponentId = zeroDayComp.Id,
+                Delta = 100m,
                 Reason = "0day progress test",
                 Category = ScoreAdjustmentCategory.ZeroDayBonus,
                 ZeroDaySeverity = ZeroDaySeverity.Critical,
+                Revision = 1,
                 OperatorId = admin.Id,
                 CreatedAt = DateTimeOffset.UtcNow
             });
@@ -139,7 +155,7 @@ public class TeamProgressTests(GZCTFApplicationFactory factory)
         Assert.Equal(0, summary.GetProperty("completedTracks").GetInt32());
         Assert.Equal(1, summary.GetProperty("totalTracks").GetInt32());
         Assert.Equal(1, summary.GetProperty("zeroDayApprovedCount").GetInt32());
-        Assert.Equal(100, summary.GetProperty("zeroDayScore").GetInt32());
+        Assert.Equal(100m, summary.GetProperty("zeroDayScore").GetDecimal());
 
         var detailResponse = await client.GetAsync($"/api/admin/games/{game.Id}/team-progress/{team.Id}");
         detailResponse.EnsureSuccessStatusCode();

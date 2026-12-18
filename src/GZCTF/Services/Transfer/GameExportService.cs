@@ -170,9 +170,17 @@ public class GameExportService(AppDbContext dbContext, IBlobStorage blobStorage)
             }
         }
 
+        // 4) Load active GameScoreComponents
+        var scoreComponents = await dbContext.GameScoreComponents
+            .AsNoTracking()
+            .Where(c => c.GameId == gameId && !c.IsArchived)
+            .OrderBy(c => c.SortOrder)
+            .ToListAsync(ct);
+
         // Assemble sliced data back into Game
         game.Divisions = divisions;
         game.Challenges = challenges;
+        game.ScoreComponents = scoreComponents;
 
         return game;
     }

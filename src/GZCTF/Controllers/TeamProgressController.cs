@@ -162,7 +162,9 @@ public class TeamProgressController(AppDbContext context) : ControllerBase
             .AsNoTracking()
             .Where(a => a.GameId == gameId
                         && teamIds.Contains(a.TeamId)
-                        && a.Category == ScoreAdjustmentCategory.ZeroDayBonus)
+                        && !a.IsVoided
+                        && a.Component.EnableZeroDayPreset
+                        && !a.Component.IsArchived)
             .GroupBy(a => a.TeamId)
             .Select(g => new
             {
@@ -369,7 +371,7 @@ public class TeamProgressController(AppDbContext context) : ControllerBase
     private Task<ZeroDayBonusBriefDto[]> BuildZeroDayBonuses(int gameId, int teamId, CancellationToken token) =>
         context.ScoreAdjustments
             .AsNoTracking()
-            .Where(a => a.GameId == gameId && a.TeamId == teamId && a.Category == ScoreAdjustmentCategory.ZeroDayBonus)
+            .Where(a => a.GameId == gameId && a.TeamId == teamId && !a.IsVoided && a.Component.EnableZeroDayPreset && !a.Component.IsArchived)
             .OrderByDescending(a => a.CreatedAt)
             .Select(a => new ZeroDayBonusBriefDto
             {

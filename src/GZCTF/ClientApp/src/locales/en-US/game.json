@@ -272,7 +272,8 @@
       "events": "Events",
       "index": "Monitoring",
       "submissions": "Submissions",
-      "traffic": "Traffics"
+      "traffic": "Traffics",
+      "score_audit": "Score Audit"
     },
     "scoreboard": "Scoreboard"
   },

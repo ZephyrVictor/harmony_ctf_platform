@@ -13,64 +13,79 @@ public partial class ScoreboardModel
 {
     private Dictionary<ChallengeCategory, IEnumerable<ChallengeInfo>> _challenges = null!;
 
-    /// <summary>
-    /// Update time
-    /// </summary>
     [Required]
     public DateTimeOffset UpdateTimeUtc { get; set; } = DateTimeOffset.UtcNow;
 
-    /// <summary>
-    /// Blood bonus coefficient
-    /// </summary>
     [Required]
     [JsonPropertyName("bloodBonus")]
     public long BloodBonusValue { get; set; } = BloodBonus.DefaultValue;
 
-    /// <summary>
-    /// Timeline of the top ten
-    /// </summary>
+    [Required]
+    public TotalScoreMode TotalScoreMode { get; set; } = TotalScoreMode.Disabled;
+
+    /// <summary>总分展示小数位数（非敏感元信息，供前端格式化展示，不泄露公式）</summary>
+    [Required]
+    public int TotalScoreRoundingDigits { get; set; } = 2;
+
+    public Guid? PrimarySortComponentId { get; set; }
+
+    public Guid? DefaultTimelineComponentId { get; set; }
+
+    [Required]
+    public List<ScoreComponentMeta> ScoreComponents { get; set; } = [];
+
     [JsonIgnore]
     public Dictionary<int, IEnumerable<TopTimeLine>> TimeLines { get; set; } = null!;
 
-    /// <summary>
-    /// Team information
-    /// </summary>
+    [JsonIgnore]
+    public Dictionary<string, Dictionary<int, List<TopTimeLine>>> ComponentTimeLines { get; set; } = [];
+
+    [JsonIgnore]
+    public Dictionary<string, string> ComponentTimeLineLabels { get; set; } = [];
+
     [JsonIgnore]
     public Dictionary<int, ScoreboardItem> Items { get; set; } = null!;
 
-    /// <summary>
-    /// Division information
-    /// </summary>
     [JsonIgnore]
     public Dictionary<int, DivisionItem> Divisions { get; set; } = null!;
 
-    /// <summary>
-    /// List of top ten timelines
-    /// </summary>
+    // Internal-only MemoryPack fields (NEVER serialized to public /scoreboard JSON)
+    [JsonIgnore]
+    public string? InternalCustomFormula { get; set; }
+
+    [JsonIgnore]
+    public int InternalCustomFormulaRoundingDigits { get; set; } = 2;
+
+    [JsonIgnore]
+    public List<InternalScoreComponentMeta> InternalAllComponents { get; set; } = [];
+
+    [JsonIgnore]
+    public Dictionary<int, Dictionary<Guid, decimal>> InternalAllTeamRawScores { get; set; } = [];
+
     [Required]
     [MemoryPackIgnore]
     [JsonPropertyName("timelines")]
     public IEnumerable<TimeLineItem> TimeLineList => TimeLines.Select(x => new TimeLineItem(x.Key, x.Value));
 
-    /// <summary>
-    /// List of team information
-    /// </summary>
+    [Required]
+    [MemoryPackIgnore]
+    [JsonPropertyName("componentTimelines")]
+    public IEnumerable<ComponentTimeLineGroup> ComponentTimeLineList => ComponentTimeLines.Select(kv =>
+        new ComponentTimeLineGroup(
+            kv.Key,
+            ComponentTimeLineLabels.GetValueOrDefault(kv.Key, kv.Key),
+            kv.Value.Select(d => new TimeLineItem(d.Key, d.Value))));
+
     [Required]
     [MemoryPackIgnore]
     [JsonPropertyName("items")]
     public IEnumerable<ScoreboardItem> ItemList => Items.Values;
 
-    /// <summary>
-    /// List of division information
-    /// </summary>
     [Required]
     [MemoryPackIgnore]
     [JsonPropertyName("divisions")]
     public IEnumerable<DivisionItem> DivisionList => Divisions.Values;
 
-    /// <summary>
-    /// Challenge information
-    /// </summary>
     [Required]
     public Dictionary<ChallengeCategory, IEnumerable<ChallengeInfo>> Challenges
     {
@@ -84,16 +99,10 @@ public partial class ScoreboardModel
         }
     }
 
-    /// <summary>
-    /// The map of challenge ID to challenge information
-    /// </summary>
     [JsonIgnore]
     [MemoryPackIgnore]
     public Dictionary<int, ChallengeInfo> ChallengeMap { get; private set; } = null!;
 
-    /// <summary>
-    /// Number of challenges
-    /// </summary>
     [Required]
     [MemoryPackIgnore]
     public int ChallengeCount { get; private set; }
@@ -101,30 +110,106 @@ public partial class ScoreboardModel
 
 public record TimeLineItem([Required] int DivisionId, [Required] IEnumerable<TopTimeLine> Teams);
 
-[MemoryPackable]
-public partial class DivisionItem
-{
-    /// <summary>
-    /// Division ID
-    /// </summary>
-    [Required]
-    public int Id { get; set; }
+public record ComponentTimeLineGroup(
+    [Required] string Key,
+    [Required] string Label,
+    [Required] IEnumerable<TimeLineItem> Divisions);
 
-    /// <summary>
-    /// The name of the division.
-    /// </summary>
+[MemoryPackable]
+public partial class ScoreComponentMeta
+{
+    [Required]
+    public Guid Id { get; set; }
+
+    [Required]
+    public string Key { get; set; } = string.Empty;
+
     [Required]
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Permissions associated with the division.
-    /// </summary>
+    [Required]
+    public ScoreComponentKind Kind { get; set; }
+
+    [Required]
+    public ScoreFormulaMode FormulaMode { get; set; }
+
+    [Required]
+    public decimal Weight { get; set; }
+
+    public decimal? MaxScore { get; set; }
+
+    public decimal? EffectiveDenominator { get; set; }
+
+    [Required]
+    public int RoundingDigits { get; set; } = 2;
+
+    [Required]
+    public bool ShowOnScoreboard { get; set; }
+
+    [Required]
+    public bool IncludedInTotal { get; set; }
+
+    [Required]
+    public bool EnableZeroDayPreset { get; set; }
+
+    [Required]
+    public int SortOrder { get; set; }
+
+    public int? TieBreakOrder { get; set; }
+
+    [Required]
+    public TieBreakMetric TieBreakMetric { get; set; } = TieBreakMetric.Weighted;
+}
+
+[MemoryPackable]
+public partial class InternalScoreComponentMeta
+{
+    public Guid Id { get; set; }
+    public string Key { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public ScoreComponentKind Kind { get; set; }
+    public ScoreFormulaMode FormulaMode { get; set; }
+    public decimal Weight { get; set; }
+    public decimal? MaxScore { get; set; }
+    public decimal? EffectiveDenominator { get; set; }
+    public decimal? MinRaw { get; set; }
+    public decimal? AvgRaw { get; set; }
+    public decimal? FullScore { get; set; }
+    public int RoundingDigits { get; set; } = 2;
+    public bool ShowOnScoreboard { get; set; }
+    public bool IncludedInTotal { get; set; }
+    public bool ReferencedByFormula { get; set; }
+    public int SortOrder { get; set; }
+    public int? TieBreakOrder { get; set; }
+}
+
+[MemoryPackable]
+public partial class ComponentScoreDetail
+{
+    [Required]
+    public decimal RawScore { get; set; }
+
+    [Required]
+    public decimal WeightedScore { get; set; }
+
+    public decimal? Denominator { get; set; }
+
+    [Required]
+    public bool IncludedInTotal { get; set; }
+}
+
+[MemoryPackable]
+public partial class DivisionItem
+{
+    [Required]
+    public int Id { get; set; }
+
+    [Required]
+    public string Name { get; set; } = string.Empty;
+
     [Required]
     public GamePermission DefaultPermissions { get; set; } = GamePermission.All;
 
-    /// <summary>
-    /// Challenge configs for this division.
-    /// </summary>
     [Required]
     public Dictionary<int, DivisionChallengeItem> ChallengeConfigs { get; set; } = [];
 }
@@ -132,15 +217,9 @@ public partial class DivisionItem
 [MemoryPackable]
 public partial class DivisionChallengeItem
 {
-    /// <summary>
-    /// Challenge ID
-    /// </summary>
     [Required]
     public int ChallengeId { get; set; }
 
-    /// <summary>
-    /// Permissions for a specific challenge.
-    /// </summary>
     [Required]
     public GamePermission Permissions { get; set; } = GamePermission.All;
 }
@@ -148,21 +227,12 @@ public partial class DivisionChallengeItem
 [MemoryPackable]
 public partial class TopTimeLine
 {
-    /// <summary>
-    /// Team ID
-    /// </summary>
     [Required]
     public int Id { get; set; }
 
-    /// <summary>
-    /// Team name
-    /// </summary>
     [Required]
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Timeline
-    /// </summary>
     [Required]
     public List<TimeLine> Items { get; set; } = null!;
 }
@@ -170,112 +240,61 @@ public partial class TopTimeLine
 [MemoryPackable]
 public partial class TimeLine
 {
-    /// <summary>
-    /// Time
-    /// </summary>
     [Required]
     public DateTimeOffset Time { get; set; }
 
-    /// <summary>
-    /// Score
-    /// </summary>
     [Required]
-    public int Score { get; set; }
+    public decimal Score { get; set; }
 }
 
 [MemoryPackable]
 public partial class ScoreboardItem
 {
-    /// <summary>
-    /// Team ID
-    /// </summary>
     [Required]
     public int Id { get; set; }
 
-    /// <summary>
-    /// Team name
-    /// </summary>
     [Required]
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Team Bio
-    /// </summary>
     public string? Bio { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Division of participation
-    /// </summary>
     public int? DivisionId { get; set; }
 
-    /// <summary>
-    /// Team avatar
-    /// </summary>
     public string? Avatar { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Score
-    /// </summary>
     [Required]
-    public int Score { get; set; }
+    public decimal Score { get; set; }
 
-    /// <summary>
-    /// Score adjustment total displayed as 0day score
-    /// </summary>
+    public decimal? TotalScore { get; set; }
+
     [Required]
-    public int ZeroDayScore { get; set; }
+    public decimal ZeroDayScore { get; set; }
 
-    /// <summary>
-    /// Rank
-    /// </summary>
+    [Required]
+    public Dictionary<Guid, ComponentScoreDetail> ComponentScores { get; set; } = [];
+
     [Required]
     public int Rank { get; set; }
 
-    /// <summary>
-    /// Division rank
-    /// </summary>
     public int? DivisionRank { get; set; }
 
-    /// <summary>
-    /// Last submission time
-    /// </summary>
     [Required]
     public DateTimeOffset LastSubmissionTime { get; set; }
 
-    /// <summary>
-    /// List of solved challenges
-    /// </summary>
     [Required]
     public List<ChallengeItem> SolvedChallenges { get; set; } = [];
 
-    /// <summary>
-    /// Number of solved (Track, Level) pairs (D8)
-    /// </summary>
-    /// <remarks>
-    /// D8: 改为统计该 participation 解出的 (TrackId, Level) pair 数量，
-    /// 不再用 FirstSolve 数。对单级 flag 题目等价于"已解题目数"；
-    /// 对多级 flag 题目反映真实进度（如 3 个 Level 中解出 2 个 = 2）。
-    /// </remarks>
     [Required]
     public int SolvedCount { get; set; }
 
-    /// <summary>
-    /// Participant ID
-    /// </summary>
     [JsonIgnore]
     [MemoryPackIgnore]
     public int ParticipantId { get; set; }
 
-    /// <summary>
-    /// Team information, used to generate the scoreboard
-    /// </summary>
     [JsonIgnore]
     [MemoryPackIgnore]
     public Team? TeamInfo { get; set; }
 
-    /// <summary>
-    /// Team members participating in the game
-    /// </summary>
     [JsonIgnore]
     [MemoryPackIgnore]
     public HashSet<UserInfo>? Participants { get; set; }
@@ -284,40 +303,22 @@ public partial class ScoreboardItem
 [MemoryPackable]
 public partial class ChallengeItem
 {
-    /// <summary>
-    /// Challenge ID
-    /// </summary>
     [Required]
     public int Id { get; set; }
 
-    /// <summary>
-    /// Challenge score
-    /// </summary>
     [Required]
     public int Score { get; set; }
 
-    /// <summary>
-    /// Submission type (unsolved, first blood, second blood, third blood, or others)
-    /// </summary>
     [Required]
     [JsonPropertyName("type")]
     public SubmissionType Type { get; set; }
 
-    /// <summary>
-    /// Username of the solver
-    /// </summary>
     public string? UserName { get; set; }
 
-    /// <summary>
-    /// Submission time for the challenge, used to calculate the timeline
-    /// </summary>
     [Required]
     [JsonPropertyName("time")]
     public DateTimeOffset SubmitTimeUtc { get; set; }
 
-    /// <summary>
-    /// Participant ID
-    /// </summary>
     [JsonIgnore]
     [MemoryPackIgnore]
     public int ParticipantId { get; set; }
@@ -326,85 +327,46 @@ public partial class ChallengeItem
 [MemoryPackable]
 public partial class ChallengeInfo
 {
-    /// <summary>
-    /// Challenge ID
-    /// </summary>
     [Required]
     public int Id { get; set; }
 
-    /// <summary>
-    /// Challenge title
-    /// </summary>
     [Required]
     public string Title { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Challenge category
-    /// </summary>
     [Required]
     public ChallengeCategory Category { get; set; }
 
-    /// <summary>
-    /// Challenge score
-    /// </summary>
     [Required]
     public int Score { get; set; }
 
-    /// <summary>
-    /// Number of teams that solved the challenge
-    /// </summary>
     [Required]
     [JsonPropertyName("solved")]
     public int SolvedCount { get; set; }
 
-    /// <summary>
-    /// The deadline of the challenge, null means no deadline
-    /// </summary>
     [JsonPropertyName("deadline")]
     public DateTimeOffset? DeadlineUtc { get; set; }
 
-    /// <summary>
-    /// Bloods for the challenge
-    /// </summary>
     [Required]
     public List<Blood> Bloods { get; set; } = [];
 
-    /// <summary>
-    /// Whether to disable blood bonus
-    /// </summary>
     [Required]
     [NotMapped]
     [MemoryPackIgnore]
     public bool DisableBloodBonus { get; set; }
 
-    /// <summary>
-    /// 代码仓库（作为比赛题目方向分组依据，如 "arkcompiler_ets_runtime"）
-    /// </summary>
     public string? Repository { get; set; }
 }
 
 [MemoryPackable]
 public partial class Blood
 {
-    /// <summary>
-    /// Team ID
-    /// </summary>
     [Required]
     public int Id { get; set; }
 
-    /// <summary>
-    /// Team name
-    /// </summary>
     [Required]
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Team avatar
-    /// </summary>
     public string? Avatar { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Time when the blood was obtained
-    /// </summary>
     public DateTimeOffset? SubmitTimeUtc { get; set; }
 }

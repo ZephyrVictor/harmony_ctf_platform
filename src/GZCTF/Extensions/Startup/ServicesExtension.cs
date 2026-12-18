@@ -117,6 +117,7 @@ internal static class ServicesExtension
             builder.Services.AddScoped<ChallengeScoreService>();
             builder.Services.AddScoped<ScoringService>();
             builder.Services.AddScoped<SubmissionQuotaService>();
+            builder.Services.AddScoped<ScoreboardSnapshotService>();
             builder.Services.AddScoped<CompetitionSettingsService>();
 
             builder.Services.AddScoped<ExcelHelper>();

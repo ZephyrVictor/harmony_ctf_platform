@@ -890,10 +890,22 @@ namespace GZCTF.Migrations
                     b.Property<int>("CooldownMinutes")
                         .HasColumnType("integer");
 
+                    b.Property<int>("CustomFormulaRoundingDigits")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(2);
+
+                    b.Property<string>("CustomTotalFormula")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<int>("DailyTeamSubmissionLimit")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
+
+                    b.Property<Guid?>("DefaultTimelineComponentId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("EndTimeUtc")
                         .HasColumnType("timestamp with time zone")
@@ -912,6 +924,9 @@ namespace GZCTF.Migrations
 
                     b.Property<bool>("PracticeMode")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid?>("PrimarySortComponentId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("PrivateKey")
                         .IsRequired()
@@ -937,6 +952,13 @@ namespace GZCTF.Migrations
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("TotalScoreMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Disabled");
 
                     b.Property<DateTimeOffset>("WriteupDeadline")
                         .HasColumnType("timestamp with time zone");
@@ -996,18 +1018,15 @@ namespace GZCTF.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<int>("CooldownWrongAnswerLimitOverride")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0);
-
                     b.Property<int>("CooldownWrongAnswerLimitMode")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
 
-                    b.Property<DateTimeOffset?>("DeadlineUtc")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<int>("CooldownWrongAnswerLimitOverride")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<int>("DailyTeamSubmissionLimit")
                         .ValueGeneratedOnAdd()
@@ -1018,6 +1037,9 @@ namespace GZCTF.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("DeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<double>("Difficulty")
                         .HasColumnType("double precision");
@@ -1208,6 +1230,154 @@ namespace GZCTF.Migrations
                     b.ToTable("GameNotices");
                 });
 
+            modelBuilder.Entity("GZCTF.Models.Data.GameScoreCalculationSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ComponentsMetaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FormulaExpression")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("GameId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsArchive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<Guid?>("OperatorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OperatorName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("TeamBreakdownJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("TotalScoreMode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("TriggerType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_GameScoreCalculationSnapshots_GameId_LiveLatest")
+                        .HasFilter("\"IsArchive\" = false");
+
+                    b.HasIndex("OperatorId");
+
+                    b.HasIndex("GameId", "IsArchive", "CreatedAt");
+
+                    b.ToTable("GameScoreCalculationSnapshots");
+                });
+
+            modelBuilder.Entity("GZCTF.Models.Data.GameScoreComponent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ClampNegativeToZero")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("EnableZeroDayPreset")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("FormulaMode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("GameId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal?>("MaxScore")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("PublishNotice")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("RoundingDigits")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("ShowOnScoreboard")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TieBreakMetric")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int?>("TieBreakOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Weight")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_GameScoreComponents_GameId_CtfUnique")
+                        .HasFilter("\"Kind\" = 'CtfChallenges'");
+
+                    b.HasIndex("GameId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("IX_GameScoreComponents_GameId_Key");
+
+                    b.HasIndex("GameId", "SortOrder");
+
+                    b.ToTable("GameScoreComponents");
+                });
+
             modelBuilder.Entity("GZCTF.Models.Data.LocalFile", b =>
                 {
                     b.Property<int>("Id")
@@ -1377,14 +1547,22 @@ namespace GZCTF.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<Guid>("ComponentId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Delta")
-                        .HasColumnType("integer");
+                    b.Property<decimal>("Delta")
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<int>("GameId")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("IsVoided")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("OperatorId")
                         .HasColumnType("uuid");
@@ -1398,8 +1576,20 @@ namespace GZCTF.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
                     b.Property<int>("TeamId")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedById")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("ZeroDaySeverity")
                         .HasMaxLength(20)
@@ -1409,6 +1599,8 @@ namespace GZCTF.Migrations
 
                     b.HasIndex("Category");
 
+                    b.HasIndex("ComponentId");
+
                     b.HasIndex("CreatedAt");
 
                     b.HasIndex("GameId");
@@ -1417,11 +1609,109 @@ namespace GZCTF.Migrations
 
                     b.HasIndex("TeamId");
 
+                    b.HasIndex("UpdatedById");
+
                     b.HasIndex("GameId", "Category");
 
                     b.HasIndex("GameId", "TeamId");
 
+                    b.HasIndex("GameId", "ComponentId", "IsVoided");
+
                     b.ToTable("ScoreAdjustments");
+                });
+
+            modelBuilder.Entity("GZCTF.Models.Data.ScoreAdjustmentAuditLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("AdjustmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EditComment")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<int>("GameId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("NewComponentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("NewDelta")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<bool>("NewIsVoided")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NewReason")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("NewRelatedInfo")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("NewZeroDaySeverity")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("OldComponentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("OldDelta")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<bool>("OldIsVoided")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("OldReason")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("OldRelatedInfo")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("OldZeroDaySeverity")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("OperatorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OperatorName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TeamId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperatorId");
+
+                    b.HasIndex("AdjustmentId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ScoreAdjustmentAuditLogs_AdjustmentId_Revision");
+
+                    b.HasIndex("GameId", "CreatedAt");
+
+                    b.ToTable("ScoreAdjustmentAuditLogs");
                 });
 
             modelBuilder.Entity("GZCTF.Models.Data.Submission", b =>
@@ -1464,17 +1754,15 @@ namespace GZCTF.Migrations
 
                     b.HasIndex("ChallengeId");
 
-                    b.HasIndex("GameId");
-
                     b.HasIndex("ParticipationId");
 
                     b.HasIndex("UserId");
 
                     b.HasIndex("GameId", "ParticipationId", "SubmitTimeUtc");
 
-                    b.HasIndex("GameId", "ParticipationId", "ChallengeId", "SubmitTimeUtc");
-
                     b.HasIndex("TeamId", "ChallengeId", "GameId");
+
+                    b.HasIndex("GameId", "ParticipationId", "ChallengeId", "SubmitTimeUtc");
 
                     b.ToTable("Submissions");
                 });
@@ -2355,6 +2643,35 @@ namespace GZCTF.Migrations
                     b.Navigation("Game");
                 });
 
+            modelBuilder.Entity("GZCTF.Models.Data.GameScoreCalculationSnapshot", b =>
+                {
+                    b.HasOne("GZCTF.Models.Data.Game", "Game")
+                        .WithMany()
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GZCTF.Models.Data.UserInfo", "Operator")
+                        .WithMany()
+                        .HasForeignKey("OperatorId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Game");
+
+                    b.Navigation("Operator");
+                });
+
+            modelBuilder.Entity("GZCTF.Models.Data.GameScoreComponent", b =>
+                {
+                    b.HasOne("GZCTF.Models.Data.Game", "Game")
+                        .WithMany("ScoreComponents")
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+                });
+
             modelBuilder.Entity("GZCTF.Models.Data.Participation", b =>
                 {
                     b.HasOne("GZCTF.Models.Data.Division", "Division")
@@ -2399,6 +2716,12 @@ namespace GZCTF.Migrations
 
             modelBuilder.Entity("GZCTF.Models.Data.ScoreAdjustment", b =>
                 {
+                    b.HasOne("GZCTF.Models.Data.GameScoreComponent", "Component")
+                        .WithMany()
+                        .HasForeignKey("ComponentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("GZCTF.Models.Data.Game", "Game")
                         .WithMany()
                         .HasForeignKey("GameId")
@@ -2417,11 +2740,39 @@ namespace GZCTF.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("GZCTF.Models.Data.UserInfo", "UpdatedBy")
+                        .WithMany()
+                        .HasForeignKey("UpdatedById")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Component");
+
                     b.Navigation("Game");
 
                     b.Navigation("Operator");
 
                     b.Navigation("Team");
+
+                    b.Navigation("UpdatedBy");
+                });
+
+            modelBuilder.Entity("GZCTF.Models.Data.ScoreAdjustmentAuditLog", b =>
+                {
+                    b.HasOne("GZCTF.Models.Data.ScoreAdjustment", "Adjustment")
+                        .WithMany("AuditLogs")
+                        .HasForeignKey("AdjustmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GZCTF.Models.Data.UserInfo", "Operator")
+                        .WithMany()
+                        .HasForeignKey("OperatorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Adjustment");
+
+                    b.Navigation("Operator");
                 });
 
             modelBuilder.Entity("GZCTF.Models.Data.Submission", b =>
@@ -2681,6 +3032,8 @@ namespace GZCTF.Migrations
 
                     b.Navigation("Participations");
 
+                    b.Navigation("ScoreComponents");
+
                     b.Navigation("Submissions");
                 });
 
@@ -2710,6 +3063,11 @@ namespace GZCTF.Migrations
                     b.Navigation("Members");
 
                     b.Navigation("Submissions");
+                });
+
+            modelBuilder.Entity("GZCTF.Models.Data.ScoreAdjustment", b =>
+                {
+                    b.Navigation("AuditLogs");
                 });
 
             modelBuilder.Entity("GZCTF.Models.Data.Submission", b =>

@@ -13,12 +13,12 @@ import {
   Title,
 } from '@mantine/core'
 import dayjs from 'dayjs'
-import { FC, useMemo } from 'react'
-import React from 'react'
+import React, { FC, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScoreboardItemModalProps } from '@Components/ScoreboardItemModal'
 import { ScrollingText } from '@Components/ScrollingText'
 import { TeamRadarMap } from '@Components/charts/TeamRadarMap'
+import { formatScoreNumber } from '@Utils/AdminScoreApi'
 import { useLanguage } from '@Utils/I18n'
 import { ChallengeInfo } from '@Api'
 import modalClasses from '@Styles/ScoreboardItemModal.module.css'
@@ -41,10 +41,10 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
     }, new Map<number, ChallengeInfo>())
   }, [challenges])
 
-  const solved = (item?.solvedCount ?? 0) / (scoreboard?.challengeCount ?? 1)
+  const solved = (item?.solvedCount ?? 0) / Math.max(1, scoreboard?.challengeCount ?? 1)
 
   const indicator = useMemo(() => {
-    if (!challenges) return []
+    if (!challenges) return null
     return Object.keys(challenges).map((cate) => ({
       name: cate,
       scoreSum: challenges[cate].reduce((sum, chal) => sum + (!chal.solved ? 0 : chal.score!), 0),
@@ -53,20 +53,26 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
   }, [challenges])
 
   const values = useMemo(() => {
-    if (!indicator || !item?.solvedChallenges) return []
+    if (!indicator || !item?.solvedChallenges) return null
     return indicator.map((ind) => {
-      const solvedChallenges = item.solvedChallenges!.filter(
+      const solvedChallenges = item.solvedChallenges.filter(
         (chal) => challengeIdMap.get(chal.id!)?.category === ind.name
       )
       const cateScore = solvedChallenges.reduce((sum, chal) => sum + chal.score!, 0)
-      return Math.min(cateScore / ind.scoreSum, 1)
+      return ind.scoreSum > 0 ? Math.min(cateScore / ind.scoreSum, 1) : 0
     })
   }, [indicator, item?.solvedChallenges, challengeIdMap])
 
   const sortedSolvedChallenges = useMemo(() => {
     if (!item?.solvedChallenges) return []
-    return item.solvedChallenges.sort((a, b) => dayjs(b.time).diff(dayjs(a.time)))
+    return [...item.solvedChallenges].sort((a, b) => dayjs(b.time).diff(dayjs(a.time)))
   }, [item?.solvedChallenges])
+
+  const mode = scoreboard?.totalScoreMode ?? 'LegacySum'
+  const totalDigits = scoreboard?.totalScoreRoundingDigits ?? 2
+  const components = scoreboard?.scoreComponents ?? []
+  const showBreakdown = mode !== 'LegacySum' && components.length > 0
+  const primaryComp = components.find((c) => c.id === scoreboard?.primarySortComponentId) ?? components[0]
 
   return (
     <Modal
@@ -101,8 +107,8 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
       }
     >
       <Stack align="center" gap="xs">
-        <Stack w="60%" miw="20rem">
-          <Center h="14rem">
+        <Stack w="100%">
+          <Center h="12rem">
             <LoadingOverlay visible={!indicator || !values} />
             {item && indicator && values && (
               <TeamRadarMap indicator={indicator} value={values} name={item?.name ?? ''} />
@@ -123,27 +129,76 @@ export const MobileScoreboardItemModal: FC<ScoreboardItemModalProps> = React.mem
                 <Text size="xs">{t('game.label.score_table.rank_division')}</Text>
               </Stack>
             )}
+            {mode === 'LegacySum' && (
+              <>
+                <Stack gap={1}>
+                  <Text fw="bold" size="sm" ff="monospace">
+                    {formatScoreNumber(item?.score ?? 0)}
+                  </Text>
+                  <Text size="xs">{t('game.label.score_table.score')}</Text>
+                </Stack>
+                <Stack gap={1}>
+                  <Text fw="bold" size="sm" ff="monospace">
+                    {formatScoreNumber(item?.zeroDayScore ?? 0)}
+                  </Text>
+                  <Text size="xs">{t('game.label.score_table.zero_day_score', { defaultValue: '0day得分' })}</Text>
+                </Stack>
+              </>
+            )}
+            {(mode === 'Composite' || mode === 'CustomFormula') && (
+              <Stack gap={1}>
+                <Text fw="bold" size="sm" ff="monospace" c="blue">
+                  {formatScoreNumber(item?.totalScore ?? item?.score ?? 0, totalDigits)}
+                </Text>
+                <Text size="xs">{t('game.label.score_table.score_total')}</Text>
+              </Stack>
+            )}
+            {mode === 'Disabled' && (
+              <Stack gap={1}>
+                <Text fw="bold" size="sm" ff="monospace">
+                  {formatScoreNumber(item?.score ?? 0)}
+                </Text>
+                <Text size="xs">{primaryComp?.name ?? t('game.label.score_table.score')}</Text>
+              </Stack>
+            )}
             <Stack gap={1}>
               <Text fw="bold" size="sm" ff="monospace">
-                {item?.score}
-              </Text>
-              <Text size="xs">{t('game.label.score_table.score')}</Text>
-            </Stack>
-            <Stack gap={1}>
-              <Text fw="bold" size="sm" ff="monospace">
-                {item?.zeroDayScore ?? 0}
-              </Text>
-              <Text size="xs">{t('game.label.score_table.zero_day_score', { defaultValue: '0day得分' })}</Text>
-            </Stack>
-            <Stack gap={1}>
-              <Text fw="bold" size="sm" ff="monospace">
-                {item?.solvedCount}
+                {item?.solvedCount ?? 0}
               </Text>
               <Text size="xs">{t('game.label.score_table.solved_count')}</Text>
             </Stack>
           </Group>
           <Progress value={solved * 100} size="sm" />
         </Stack>
+
+        {showBreakdown && item && (
+          <Table withTableBorder fz="xs" className={tableClasses.table} w="100%">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>评分项</Table.Th>
+                <Table.Th>原始分</Table.Th>
+                {mode === 'Composite' && <Table.Th>折算分</Table.Th>}
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {components.map((comp) => {
+                const detail = item.componentScores?.[comp.id]
+                return (
+                  <Table.Tr key={comp.id}>
+                    <Table.Td fw={600}>{comp.name}</Table.Td>
+                    <Table.Td ff="monospace">{formatScoreNumber(detail?.rawScore ?? 0)}</Table.Td>
+                    {mode === 'Composite' && (
+                      <Table.Td ff="monospace" fw={700}>
+                        {comp.includedInTotal ? formatScoreNumber(detail?.weightedScore ?? 0, comp.roundingDigits) : '-'}
+                      </Table.Td>
+                    )}
+                  </Table.Tr>
+                )
+              })}
+            </Table.Tbody>
+          </Table>
+        )}
+
         {item?.solvedCount && item?.solvedCount > 0 ? (
           <ScrollArea scrollbarSize={6} h="12rem" w="100%">
             <Table className={tableClasses.table} fz="sm">

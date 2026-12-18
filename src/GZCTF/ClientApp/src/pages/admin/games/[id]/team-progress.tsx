@@ -6,6 +6,7 @@ import { FC, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { WithGameEditTab } from '@Components/admin/WithGameEditTab'
+import { formatScoreNumber, formatSignedScore } from '@Utils/AdminScoreApi'
 import { showErrorMsg } from '@Utils/Shared'
 import { AnswerResult, ParticipationStatus } from '@Api'
 import {
@@ -129,7 +130,7 @@ const TeamProgress: FC = () => {
         </Table.Td>
         <Table.Td>{item.completedTracks} / {item.totalTracks}</Table.Td>
         <Table.Td>{item.zeroDayApprovedCount}</Table.Td>
-        <Table.Td>{item.zeroDayScore}</Table.Td>
+        <Table.Td>{formatScoreNumber(item.zeroDayScore)}</Table.Td>
         <Table.Td>{toDateTime(item.lastSubmissionAt)}</Table.Td>
         <Table.Td>
           <Button size="xs" variant="light" loading={detailLoading} onClick={() => openDetail(item.teamId)}>
@@ -328,7 +329,7 @@ const TeamProgress: FC = () => {
                   {detail.zeroDayBonuses.map((bonus) => (
                     <Table.Tr key={bonus.id}>
                       <Table.Td>{toDateTime(bonus.createdAt)}</Table.Td>
-                      <Table.Td>{bonus.delta}</Table.Td>
+                      <Table.Td>{formatSignedScore(bonus.delta)}</Table.Td>
                       <Table.Td>{[bonus.severity, bonus.relatedInfo].filter(Boolean).join(' / ') || '-'}</Table.Td>
                       <Table.Td>{bonus.reason}</Table.Td>
                     </Table.Tr>
